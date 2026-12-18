@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from join import Cluster, changed_settings, make_server
+from join import Cluster, changed_settings, describe, make_server, reset
 
 COMMAND = "kubeadm join 192.168.1.20:6443 --token t --discovery-token-ca-cert-hash sha256:h"
 SETTINGS = {"K8S_VERSION": "1.37.4", "POD_CIDR": "10.90.0.0/16", "SERVICE_CIDR": "10.250.0.0/16"}
@@ -171,3 +171,15 @@ def test_logs_never_contain_secrets(serve, cluster, capfd):
     logged = "".join(capfd.readouterr())
     assert "/api/cluster" in logged
     assert "SECRET" not in logged and "--token" not in logged
+
+
+def test_describe_and_reset(cluster, tmp_path):
+    state = tmp_path / "state"
+    assert describe(state) == "No cluster yet. The first control plane will create it."
+    cluster.claim("a")
+    assert describe(state) == "a is creating the cluster."
+    cluster.publish("a", "kc", "pki")
+    assert describe(state) == "A cluster exists. It was created by a."
+    reset(state)
+    assert list(state.iterdir()) == []
+    assert cluster.claim("b") == "init"

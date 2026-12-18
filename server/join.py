@@ -93,6 +93,22 @@ def changed_settings(state_dir, settings):
             for key, value in recorded.items() if settings[key] != value]
 
 
+def describe(state_dir):
+    """Say in one sentence how far the cluster has got."""
+    if not (state_dir / "claim").exists():
+        return "No cluster yet. The first control plane will create it."
+    owner = (state_dir / "claim").read_text()
+    if not (state_dir / "cluster").exists():
+        return f"{owner} is creating the cluster."
+    return f"A cluster exists. It was created by {owner}."
+
+
+def reset(state_dir):
+    """Forget the cluster, so the next control plane creates a new one."""
+    for path in state_dir.iterdir():
+        path.unlink()
+
+
 def mint_with_kubeadm(kubeconfig):
     return subprocess.run(
         ["kubeadm", "token", "create", "--ttl", "30m", "--print-join-command",
@@ -159,6 +175,12 @@ if __name__ == "__main__":
     state = Path(os.environ.get("STATE_DIR", "/state"))
     if sys.argv[1:] == ["check"]:
         for line in changed_settings(state, loaded):
-            print(f"Warning: {line}.")
+            print(f"Warning: {line}.\n  New machines may not be able to join. Change it back, "
+                  "upgrade that cluster first, or run ./provision reset-cluster for a new one.")
+    elif sys.argv[1:] == ["status"]:
+        print(describe(state))
+    elif sys.argv[1:] == ["reset"]:
+        reset(state)
+        print("Done. The next control plane will create a new cluster.")
     else:
         make_server(Cluster(state, mint_with_kubeadm, loaded), ("", 8000)).serve_forever()

@@ -1,0 +1,44 @@
+services:
+  # The iPXE files that pfSense points machines to. TFTP answers from random
+  # ports, so this one uses the host's network directly.
+  tftp:
+    build:
+      context: boot
+      args:
+        SERVER_IP: ${SERVER_IP:-}
+    network_mode: host
+    restart: unless-stopped
+
+  # The menu, install instructions, Rocky files and node scripts.
+  web:
+    image: nginx:stable-alpine
+    ports: ["80:80"]
+    volumes:
+      - ./server/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./data/www:/srv/www:ro
+      - ./data/rocky:/srv/rocky:ro
+    depends_on: [join]
+    restart: unless-stopped
+
+  # Decides which control plane creates the cluster; hands out join details.
+  join:
+    build:
+      context: server
+      args:
+        K8S_VERSION: ${K8S_VERSION:-}
+    env_file: .env
+    volumes:
+      - ./data/state:/state
+    restart: unless-stopped
+
+  # Runs briefly during "./provision up" to check settings and write files.
+  render:
+    image: python:3.13-slim
+    profiles: [tools]
+    env_file: .env
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - .:/src
+    working_dir: /src
+    entrypoint: [python, server/render.py]

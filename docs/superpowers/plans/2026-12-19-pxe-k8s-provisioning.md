@@ -190,7 +190,7 @@ def test_no_disk_stops(): ...                    # rc == 1, "No usable disk" in 
 @pytest.mark.parametrize("role", ["worker", "control-plane"])
 def test_kickstart(role, rocky, rendered_ks):    # fixture also runs ksvalidator -v RHEL{rocky}
     ks = rendered_ks(role, rocky)
-    assert f"/rocky/{rocky}/BaseOS" in ks
+    assert f"/rocky/{rocky}/Minimal" in ks
     assert "rootpw --lock" in ks
     assert f"echo {role} > /etc/provision-role" in ks
     assert "swap" not in ks
@@ -199,7 +199,7 @@ def test_kickstart(role, rocky, rendered_ks):    # fixture also runs ksvalidator
 
 - [ ] **Step 2:** Run the tests. Expected: FAIL.
 - [ ] **Step 3:** Implement `pick-disk.sh`.
-- [ ] **Step 4:** Implement the template. `%pre` embeds `pick-disk.sh`, writes `/tmp/disk.ks`, and on failure prints the message on tty1 and sleeps forever, so nothing is wiped. `/tmp/disk.ks` holds `ignoredisk --only-use`, `clearpart --all --initlabel --drives`, `reqpart --add-boot` and one growing XFS `/`. Use `url --url=http://SERVER_IP/rocky/ROCKY_VERSION/BaseOS`, an AppStream `repo`, `network --device=bootif --bootproto=dhcp`, `text`, `reboot`, and `@^minimal-environment`. `%post --erroronfail` downloads the node files and enables the unit.
+- [ ] **Step 4:** Implement the template. `%pre` embeds `pick-disk.sh`, writes `/tmp/disk.ks`, and on failure prints the message on tty1 and sleeps forever, so nothing is wiped. `/tmp/disk.ks` holds `ignoredisk --only-use`, `clearpart --all --initlabel --drives`, `reqpart --add-boot` and one growing XFS `/`. Use `url --url=http://SERVER_IP/rocky/ROCKY_VERSION/Minimal`, `network --device=bootif --bootproto=dhcp`, `text`, `reboot`, and `@^minimal-environment`. `%post --erroronfail` downloads the node files and enables the unit.
 - [ ] **Step 5:** Run the tests and shellcheck. Expected: PASS. Commit `feat: unattended Rocky install`.
 
 ### Task 4: Join service
@@ -291,7 +291,7 @@ def test_kube_vip_uses_admin_conf_after_init(node): ...
 
 **Interfaces:**
 - Produces: `./provision up | status | logs | reset-cluster`
-- `up`: checks settings; downloads and checksum-verifies the `ROCKY_VERSION` DVD ISO (from `pub/rocky`, falling back to `vault/rocky` for older releases), extracts it to `data/rocky/ROCKY_VERSION`, and caches `operator-crds.yaml` and `tigera-operator.yaml` for `CALICO_VERSION` in `data/cache` (both skipped if present); renders; builds; starts; confirms the menu URL answers
+- `up`: checks settings; downloads and checksum-verifies the `ROCKY_VERSION` Minimal ISO (from `pub/rocky`, falling back to `vault/rocky` for older releases), extracts it to `data/rocky/ROCKY_VERSION`, and caches `operator-crds.yaml` and `tigera-operator.yaml` for `CALICO_VERSION` in `data/cache` (both skipped if present); renders; builds; starts; confirms the menu URL answers
 - Changing a version: edit `.env` and run `./provision up`. Only machines installed afterwards are affected; each Rocky version keeps its own folder. If a cluster already exists on a different `K8S_VERSION`, `up` prints a warning: upgrade that cluster first or run `reset-cluster`. It prints the same kind of warning for a changed `POD_CIDR` or `SERVICE_CIDR`, which only a new cluster picks up
 - `reset-cluster`: asks for confirmation, then clears `data/state` only
 

@@ -1,7 +1,6 @@
 # Unattended Rocky Linux install for a Kubernetes @@ROLE@@.
 text
-url --url=http://@@SERVER_IP@@/rocky/@@ROCKY_VERSION@@/BaseOS
-repo --name=AppStream --baseurl=http://@@SERVER_IP@@/rocky/@@ROCKY_VERSION@@/AppStream
+url --url=http://@@SERVER_IP@@/rocky/@@ROCKY_VERSION@@/Minimal
 lang en_US.UTF-8
 keyboard us
 timezone @@TIMEZONE@@ --utc
@@ -23,7 +22,6 @@ reboot
 chrony
 curl
 jq
-qemu-guest-agent
 tar
 %end
 

@@ -28,7 +28,7 @@ def script(ks, kind):
 @pytest.mark.parametrize("role", ["worker", "control-plane"])
 def test_kickstart(role, rocky, rendered_ks):
     ks = rendered_ks(role, rocky)
-    assert f"/rocky/{rocky}/BaseOS" in ks and f"/rocky/{rocky}/AppStream" in ks
+    assert f"url --url=http://192.168.1.10/rocky/{rocky}/Minimal\n" in ks and "AppStream" not in ks
     assert "rootpw --lock" in ks
     assert f"echo {role} > /etc/provision-role" in ks
     assert "swap" not in ks

@@ -1,0 +1,91 @@
+#!/bin/bash
+# Run the network provisioning server. See README.md.
+set -euo pipefail
+
+die() { echo "$*" >&2; exit 1; }
+
+# Read a CHECKSUM file; print the hash and name of the Minimal image for a version.
+find_iso() {
+  sed -nE "s/^SHA256 \((Rocky-${1//./\\.}(-latest)?-x86_64-minimal\.iso)\) = ([0-9a-f]+)$/\3 \1/p" | head -n 1
+}
+
+fetch_rocky() {
+  local version=$1 target=data/rocky/$1 base found sum name
+  [[ -e $target/.complete ]] && return
+  command -v bsdtar > /dev/null || die "bsdtar is needed to unpack Rocky: sudo apt install libarchive-tools"
+  # Older releases move from pub to vault.
+  for base in pub vault; do
+    base=https://dl.rockylinux.org/$base/rocky/$version/isos/x86_64
+    found=$(curl -fsSL "$base/CHECKSUM" 2> /dev/null | find_iso "$version") || true
+    [[ $found ]] && break
+  done
+  [[ $found ]] || die "Could not find Rocky Linux $version to download. Check ROCKY_VERSION and the internet connection."
+  read -r sum name <<< "$found"
+  echo "Downloading $name (2 to 3 GB, only needed once)"
+  curl -fL --retry 5 -C - -o "data/cache/$sum.iso" "$base/$name"
+  echo "Checking the download"
+  echo "$sum  data/cache/$sum.iso" | sha256sum --check --quiet \
+    || { rm -f "data/cache/$sum.iso"; die "The download was damaged and has been removed. Run this again."; }
+  echo "Unpacking"
+  mkdir -p "$target"
+  bsdtar -xf "data/cache/$sum.iso" -C "$target"
+  chmod -R u+w,a+rX "$target"
+  touch "$target/.complete"
+  rm -f "data/cache/$sum.iso"
+}
+
+fetch_calico() {
+  local version=$1 file
+  mkdir -p "data/cache/$version"
+  for file in operator-crds.yaml tigera-operator.yaml; do
+    [[ -e data/cache/$version/$file ]] && continue
+    curl -fsSL --retry 3 -o "data/cache/$version/$file.part" \
+      "https://raw.githubusercontent.com/projectcalico/calico/$version/manifests/$file" \
+      || die "Could not download Calico $version. Check CALICO_VERSION and the internet connection."
+    mv "data/cache/$version/$file.part" "data/cache/$version/$file"
+  done
+}
+
+up() {
+  [[ -e .env ]] || die "Copy .env.example to .env and fill it in first."
+  mkdir -p data/cache data/rocky data/www data/state
+  chmod 700 data/state
+  local settings line
+  settings=$(docker compose run --rm -T render settings) || die "Nothing was changed."
+  while IFS= read -r line; do
+    line=${line%$'\r'}
+    export "${line?}"
+  done <<< "$settings"
+
+  fetch_rocky "$ROCKY_VERSION"
+  fetch_calico "$CALICO_VERSION"
+  docker compose run --rm -T render templates node "data/cache/$CALICO_VERSION" data/www
+  docker compose build
+  docker compose run --rm -T join python join.py check
+  docker compose up -d --remove-orphans
+  curl -fsS --retry 20 --retry-delay 1 --retry-all-errors "http://$SERVER_IP/menu.ipxe" > /dev/null \
+    || die "The menu is not answering at http://$SERVER_IP/menu.ipxe. Is SERVER_IP this server's address?"
+  echo "Ready. Rocky $ROCKY_VERSION, Kubernetes $K8S_VERSION. Network-boot a machine to begin."
+}
+
+state() { docker compose exec -T join python join.py "$@"; }
+
+main() {
+  cd "$(dirname "${BASH_SOURCE[0]}")"
+  case ${1:-} in
+    up) up ;;
+    status) docker compose ps && state status ;;
+    logs) docker compose logs --follow --tail 100 ;;
+    reset-cluster)
+      echo "The next control plane will create a NEW cluster. Existing machines are not touched."
+      read -rp "Forget the current cluster? Type yes: " answer
+      [[ $answer == yes ]] || die "Nothing was changed."
+      state reset
+      ;;
+    *) die "Usage: ./provision up | status | logs | reset-cluster" ;;
+  esac
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  main "$@"
+fi
