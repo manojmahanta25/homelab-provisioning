@@ -32,7 +32,7 @@ Option 1 was proposed as part of the recommended design; the user went ahead wit
 - **Versions:** the Rocky Linux and Kubernetes versions are settings. (User's decision.) Defaults are Rocky 9 and Kubernetes 1.37.4; Rocky 9 and 10 are supported. A change applies to machines installed afterwards and never upgrades existing nodes.
 - **Install:** Rocky Linux, unattended. Uses the only disk; stops with a clear message if there are several. SSH key installed, password login off.
 - **Both roles:** containerd; pinned kubeadm, kubelet, kubectl; swap, kernel modules and sysctls prepared; firewalld off because it conflicts with Calico.
-- **Pod networking:** one range to manage, `POD_CIDR`, default `10.90.0.0/16`; any /16 from 10.90 to 10.249 works. (User's decision.) Services use `10.250.0.0/16` internally. Neither can change on a live cluster.
+- **Pod networking:** `POD_CIDR` (default `10.90.0.0/16`) and `SERVICE_CIDR` (default `10.250.0.0/16`) are settings. (User's decision.) Neither can change on a live cluster.
 - **Control Plane:** the first creates the cluster behind a reserved shared address and installs pod networking. Later ones join. Two started together must not both create a cluster.
 - **Worker:** joins with a fresh, short-lived token. Waits and retries if no cluster exists yet.
 

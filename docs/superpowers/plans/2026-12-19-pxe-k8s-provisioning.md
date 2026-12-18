@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Defaults: Kubernetes `1.37.4`, kube-vip `v1.3.2`, Calico `v3.33.1`, Rocky `9`, pods `10.90.0.0/16`, all changeable in `.env`.
-- `POD_CIDR` is the only network range the user manages. `SERVICE_CIDR` defaults to `10.250.0.0/16` in `render.py` and is left out of `.env.example`; the README mentions it only as an override for a clash. iPXE `v2.0.0` is fixed. x86_64 only.
+- `POD_CIDR` (default `10.90.0.0/16`) and `SERVICE_CIDR` (default `10.250.0.0/16`) are both listed in `.env.example`. iPXE `v2.0.0` is fixed. x86_64 only.
 - No Rocky or Kubernetes version may be written anywhere except `render.py` defaults, `.env.example`, tests and docs. Everything else uses the settings.
 - Supported: Rocky 9 and 10 (a major like `9`, or an exact release like `9.8`); Kubernetes 1.33 or newer, as an exact `X.Y.Z`.
 - pfSense is the only DHCP server. Nothing here may answer DHCP.
