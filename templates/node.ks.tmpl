@@ -1,0 +1,82 @@
+# Unattended Rocky Linux install for a Kubernetes @@ROLE@@.
+text
+url --url=http://@@SERVER_IP@@/rocky/@@ROCKY_VERSION@@/BaseOS
+repo --name=AppStream --baseurl=http://@@SERVER_IP@@/rocky/@@ROCKY_VERSION@@/AppStream
+lang en_US.UTF-8
+keyboard us
+timezone @@TIMEZONE@@ --utc
+network --bootproto=dhcp --device=bootif --onboot=on --activate
+rootpw --lock
+user --name=provision --groups=wheel --lock
+sshkey --username=provision "@@SSH_PUBLIC_KEY@@"
+selinux --permissive
+# Calico manages the node's packet rules and conflicts with firewalld.
+firewall --disabled
+firstboot --disable
+services --enabled=sshd,chronyd
+bootloader --timeout=1
+%include /tmp/disk.ks
+reboot
+
+%packages
+@^minimal-environment
+chrony
+curl
+jq
+qemu-guest-agent
+tar
+%end
+
+%pre --interpreter=/bin/bash
+cat > /tmp/pick-disk.sh <<'PICK_DISK'
+@@PICK_DISK@@
+PICK_DISK
+if disk=$(lsblk -dnbP -o NAME,SIZE,TYPE,RM,TRAN,RO | bash /tmp/pick-disk.sh @@MIN_DISK_GB@@ 2> /tmp/disk-error); then
+  cat > /tmp/disk.ks <<DISK
+ignoredisk --only-use=$disk
+zerombr
+clearpart --all --initlabel --drives=$disk
+reqpart --add-boot
+part / --fstype=xfs --size=8192 --grow --ondisk=$disk
+DISK
+else
+  # Waiting here keeps the installer from touching any disk.
+  while true; do
+    printf '\n\nINSTALL STOPPED, nothing was erased.\n%s\nThen restart this machine.\n' \
+      "$(cat /tmp/disk-error)" > /dev/tty1
+    sleep 15
+  done
+fi
+%end
+
+%post --erroronfail --interpreter=/bin/bash --log=/root/provision-post.log
+set -eu
+role=@@ROLE@@
+echo @@ROLE@@ > /etc/provision-role
+
+# The network card this machine booted from identifies it.
+mac=$(grep -o 'BOOTIF=01-[0-9A-Fa-f-]*' /proc/cmdline | cut -d- -f2- | tr 'A-F-' 'a-f:')
+echo "$mac" > /etc/provision-id
+case $role in
+  worker) prefix=k8s-wk ;;
+  *) prefix=k8s-cp ;;
+esac
+suffix=${mac//:/}
+echo "$prefix-${suffix: -6}" > /etc/hostname
+
+cat > /etc/ssh/sshd_config.d/00-provision.conf <<'SSHD'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+SSHD
+echo 'provision ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/provision
+chmod 0440 /etc/sudoers.d/provision
+
+mkdir -p /opt/provision
+for file in prepare.sh join.sh node.env operator-crds.yaml tigera-operator.yaml calico.yaml; do
+  curl -fsS --retry 5 -o "/opt/provision/$file" "http://@@SERVER_IP@@/node/$file"
+done
+curl -fsS --retry 5 -o /etc/systemd/system/k8s-provision.service \
+  http://@@SERVER_IP@@/node/k8s-provision.service
+systemctl enable k8s-provision.service
+%end
