@@ -1,0 +1,10 @@
+#!ipxe
+:retry
+dhcp || goto wait
+chain http://@@SERVER_IP@@/menu.ipxe || goto wait
+exit 1
+
+:wait
+echo Could not reach the provisioning server. Trying again in 5 seconds.
+sleep 5
+goto retry

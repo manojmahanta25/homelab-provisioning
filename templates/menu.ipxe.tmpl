@@ -1,0 +1,26 @@
+#!ipxe
+
+:menu
+menu Set up this machine (a profile ERASES its disk)
+item worker Kubernetes Worker
+item control-plane Kubernetes Control Plane
+item local Boot from local disk
+# When the time runs out iPXE takes the highlighted line, so the default must
+# be the harmless one.
+choose --timeout @@MENU_TIMEOUT@@000 --default local role || goto local
+iseq ${role} local && goto local ||
+
+:install
+kernel http://@@SERVER_IP@@/rocky/@@ROCKY_VERSION@@/images/pxeboot/vmlinuz initrd=initrd.img inst.stage2=http://@@SERVER_IP@@/rocky/@@ROCKY_VERSION@@ inst.ks=http://@@SERVER_IP@@/ks/${role}.cfg ip=dhcp BOOTIF=01-${netX/mac:hexhyp} || goto failed
+initrd http://@@SERVER_IP@@/rocky/@@ROCKY_VERSION@@/images/pxeboot/initrd.img || goto failed
+boot || goto failed
+
+:failed
+imgfree
+echo Could not load the installer. Returning to the menu in 10 seconds.
+sleep 10
+goto menu
+
+:local
+iseq ${platform} pcbios && sanboot --no-describe --drive 0x80 ||
+exit 0
