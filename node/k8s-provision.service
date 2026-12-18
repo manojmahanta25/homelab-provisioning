@@ -1,0 +1,18 @@
+[Unit]
+Description=Set up Kubernetes on this machine
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/var/lib/provision/done
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/provision/prepare.sh
+ExecStart=/bin/bash /opt/provision/join.sh
+Restart=on-failure
+RestartSec=20
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
