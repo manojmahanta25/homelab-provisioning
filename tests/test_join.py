@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from join import Cluster, changed_settings, describe, make_server, reset
+from join import Cluster, Unavailable, changed_settings, describe, make_server, reset
 
 COMMAND = "kubeadm join 192.168.1.20:6443 --token t --discovery-token-ca-cert-hash sha256:h"
 SETTINGS = {"K8S_VERSION": "1.37.4", "POD_CIDR": "10.90.0.0/16", "SERVICE_CIDR": "10.250.0.0/16"}
@@ -183,3 +183,55 @@ def test_describe_and_reset(cluster, tmp_path):
     reset(state)
     assert list(state.iterdir()) == []
     assert cluster.claim("b") == "init"
+
+
+KUBECONFIG = "clusters:\n- cluster:\n    server: https://192.168.1.5:6443\n"
+VIP = "192.168.1.20:6443"
+
+
+def test_workers_join_an_existing_cluster_through_the_shared_address(tmp_path):
+    seen = []
+    c = Cluster(tmp_path, lambda path: seen.append(path.read_text()) or COMMAND, SETTINGS)
+    c.use(KUBECONFIG, VIP)
+    assert c.join("worker") == {"command": COMMAND}
+    assert seen == [KUBECONFIG.replace("192.168.1.5:6443", VIP)] * 2
+    assert describe(tmp_path) == "A cluster exists. It was created by another setup."
+    assert all(stat.S_IMODE(f.stat().st_mode) == 0o600 for f in tmp_path.iterdir())
+
+
+def test_existing_cluster_gets_no_second_one_and_no_control_planes(cluster):
+    cluster.use(KUBECONFIG, VIP)
+    assert cluster.claim("a") == "join"
+    with pytest.raises(Unavailable, match="only workers"):
+        cluster.join("control-plane")
+
+
+def test_existing_cluster_warns_about_the_version_only(cluster, tmp_path):
+    cluster.use(KUBECONFIG, VIP)
+    changed = {"K8S_VERSION": "1.36.8", "POD_CIDR": "10.1.0.0/16", "SERVICE_CIDR": "10.2.0.0/16"}
+    (message,) = changed_settings(tmp_path / "state", changed)
+    assert "K8S_VERSION" in message
+
+
+@pytest.mark.parametrize("error", [
+    subprocess.CalledProcessError(1, "kubeadm", stderr="x509: not trusted\n"),
+    subprocess.TimeoutExpired("kubeadm", 20),
+])
+def test_unusable_existing_cluster_changes_nothing(reopen, tmp_path, error):
+    def mint(kubeconfig):
+        raise error
+    with pytest.raises(ValueError, match=VIP):
+        reopen(mint).use(KUBECONFIG, VIP)
+    assert list((tmp_path / "state").iterdir()) == []
+
+
+def test_not_a_kubeconfig_changes_nothing(cluster, tmp_path):
+    with pytest.raises(ValueError, match="kubeconfig"):
+        cluster.use("hello", VIP)
+    assert list((tmp_path / "state").iterdir()) == []
+
+
+def test_existing_cluster_does_not_replace_a_known_one(published):
+    with pytest.raises(ValueError, match="reset-cluster"):
+        published.use(KUBECONFIG, VIP)
+    assert published.join("control-plane")["pki"] == "pki"

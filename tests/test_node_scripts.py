@@ -225,7 +225,7 @@ def test_kube_vip_uses_admin_conf_after_init(node):
 def test_init_config_follows_settings(node):
     assert node.run("control-plane").returncode == 0
     config = (node.root / "opt/provision/kubeadm.yaml").read_text()
-    for text in ("kubernetesVersion: v1.37.4", "controlPlaneEndpoint: 192.168.1.20:6443",
+    for text in ("kubernetesVersion: v1.36.8", "controlPlaneEndpoint: 192.168.1.20:6443",
                  "podSubnet: 10.90.0.0/16", "serviceSubnet: 10.250.0.0/16", "mode: nftables"):
         assert text in config
 

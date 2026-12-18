@@ -65,24 +65,40 @@ ssh provision@<control plane address>
 kubectl get nodes
 ```
 
+## Joining a cluster you already have
+
+In `.env`, set `CLUSTER_VIP` to the address that cluster's control planes share, and
+`K8S_VERSION` to its exact version (`kubectl get nodes` shows it). Then, after
+`./provision up` and before installing any machine:
+
+```
+ssh root@<control plane address> cat /etc/kubernetes/admin.conf | ./provision use-cluster
+```
+
+This checks that the cluster answers at `CLUSTER_VIP`, whose address must be in the API
+server's certificate. Only workers can be added to such a cluster. They use its networks,
+so `POD_CIDR` and `SERVICE_CIDR` in `.env` don't matter. `data/state` then holds that
+cluster's admin login.
+
 ## Commands
 
 - `./provision up`: apply `.env` and start, or update after a change
 - `./provision status`: what is running, and whether a cluster exists
 - `./provision logs`: follow the server's logs
+- `./provision use-cluster < admin.conf`: add workers to a cluster you already have
 - `./provision reset-cluster`: let the next control plane create a new cluster
 
 ## Changing versions and networks
 
 Edit `.env` and run `./provision up`. Only machines installed afterwards are affected.
 
-- Rocky 10 needs a newer processor (x86-64-v3). For older Proxmox hosts, stay on Rocky 9 and
+- Rocky 10 needs a newer processor (x86-64-v3). For older Proxmox hosts, set `ROCKY_VERSION=9` and
   run `create-node.sh` with `CPU_TYPE=x86-64-v2-AES`.
 - Calico releases support certain Kubernetes versions: v3.33 is tested with 1.35 to 1.37.
 - `POD_CIDR` and `SERVICE_CIDR` need a new cluster to change, and must not match any other
   network, VLAN or VPN in pfSense.
-- `ROCKY_VERSION=9` keeps the release it first downloaded. To refresh it, delete
-  `data/rocky/9` and run `./provision up`.
+- `ROCKY_VERSION=10` keeps the release it first downloaded. To refresh it, delete
+  `data/rocky/10` and run `./provision up`.
 
 ## Rebuilding a machine
 
@@ -112,5 +128,5 @@ holds the cluster's keys. Nodes run without firewalld, because it conflicts with
 docker build -t provision-tests tests
 docker run --rm -v "$PWD:/src" provision-tests    # quick tests
 bash tests/smoke.sh                               # the real server; needs port 80
-bash tests/prepare-in-rocky.sh 9 1.37.4           # real Rocky and Kubernetes packages
+bash tests/prepare-in-rocky.sh 10 1.36.8          # real Rocky and Kubernetes packages
 ```

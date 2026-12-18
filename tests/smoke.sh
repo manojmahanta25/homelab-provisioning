@@ -73,5 +73,8 @@ docker compose exec -T join kubeadm version -o short | grep -q v1.36.8 || fail "
 echo no | ./provision reset-cluster > /dev/null && fail "reset without confirmation"
 [[ $(post claim '{"id":"aa:bb:cc:dd:ee:02"}') == '{"action": "join"}' ]] || fail "state lost without confirmation"
 echo yes | ./provision reset-cluster > /dev/null
+if echo 'server: https://127.0.0.9:6443' | ./provision use-cluster > out 2>&1; then fail "a dead cluster was accepted"; fi
+grep -q 'Nothing was changed' out || fail "no reason for refusing a dead cluster: $(cat out)"
+./provision status | grep -q 'No cluster yet' || fail "a refused cluster left something behind"
 [[ $(post claim '{"id":"aa:bb:cc:dd:ee:02"}') == '{"action": "init"}' ]] || fail "reset did not clear the cluster"
 echo "SMOKE OK"

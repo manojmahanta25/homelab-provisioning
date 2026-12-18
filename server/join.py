@@ -12,6 +12,7 @@ ROLES = ("worker", "control-plane")
 # Settings that only a new cluster can pick up.
 CLUSTER_SETTINGS = ("K8S_VERSION", "POD_CIDR", "SERVICE_CIDR")
 MAX_BODY = 1_000_000
+MINT_ERRORS = (subprocess.CalledProcessError, subprocess.TimeoutExpired)
 
 
 class Unavailable(Exception):
@@ -22,7 +23,8 @@ class Cluster:
     """What is known about the cluster, kept in files so restarts are safe.
 
     claim       the machine allowed to create the cluster
-    cluster     kubeconfig and keys, present once the cluster exists
+    cluster     the keys, present once the cluster exists; none if it was
+                created elsewhere
     """
 
     def __init__(self, state_dir, mint, settings):
@@ -67,19 +69,46 @@ class Cluster:
             # Written last: its presence means the cluster can be joined.
             self._write("cluster", json.dumps({"pki": pki}))
 
+    def use(self, kubeconfig, endpoint):
+        """Let workers join a cluster that was not created from here."""
+        kubeconfig, found = re.subn(
+            r"(?m)^(\s*server:).*$", rf"\1 https://{endpoint}", kubeconfig)
+        if not found:
+            raise ValueError("that is not a kubeconfig file")
+        with self._lock:
+            if self._read("claim"):
+                raise ValueError("a cluster is already known. To replace it, "
+                                 "run ./provision reset-cluster first")
+            # Claimed first, so that no control plane creates a cluster meanwhile.
+            self._write("claim", "another setup")
+            self._write("kubeconfig", kubeconfig)
+            try:
+                self._mint(self._dir / "kubeconfig")
+            except MINT_ERRORS as e:
+                for name in ("kubeconfig", "claim"):
+                    (self._dir / name).unlink()
+                reason = (getattr(e, "stderr", None) or "no answer").strip()
+                raise ValueError(f"could not use the cluster at {endpoint}: {reason}") from None
+            self._write("settings", json.dumps({"K8S_VERSION": self._settings["K8S_VERSION"]}))
+            self._write("cluster", json.dumps({"pki": None}))
+
     def join(self, role):
         with self._lock:
             cluster = self._read("cluster")
         if not cluster:
             raise Unavailable("no cluster yet")
+        pki = json.loads(cluster)["pki"]
+        if role == "control-plane" and not pki:
+            raise Unavailable("this cluster was created elsewhere, so only workers "
+                              "can be added. Install this machine again as a worker")
         try:
             answer = {"command": self._mint(self._dir / "kubeconfig").strip()}
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        except MINT_ERRORS:
             raise Unavailable(
                 "the cluster is not answering. If it no longer exists, run "
                 "./provision reset-cluster on the provisioning server") from None
         if role == "control-plane":
-            answer["pki"] = json.loads(cluster)["pki"]
+            answer["pki"] = pki
         return answer
 
 
@@ -179,6 +208,13 @@ if __name__ == "__main__":
                   "upgrade that cluster first, or run ./provision reset-cluster for a new one.")
     elif sys.argv[1:] == ["status"]:
         print(describe(state))
+    elif sys.argv[1:] == ["use"]:
+        try:
+            Cluster(state, mint_with_kubeadm, loaded).use(
+                sys.stdin.read(), f"{loaded['CLUSTER_VIP']}:6443")
+        except ValueError as error:
+            sys.exit(f"Nothing was changed: {error}")
+        print("Done. New workers will join this cluster.")
     elif sys.argv[1:] == ["reset"]:
         reset(state)
         print("Done. The next control plane will create a new cluster.")

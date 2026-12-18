@@ -18,5 +18,7 @@ bash /src/prepare.sh > /tmp/log 2>&1 && bash /src/prepare.sh >> /tmp/log 2>&1 ||
 [[ $(kubeadm version -o short) == "v$2" ]]
 [[ $(kubelet --version) == "Kubernetes v$2" ]]
 containerd config dump | grep 'SystemdCgroup = true'
+rpm -q iscsi-initiator-utils nfs-utils
+grep -qx iscsi_tcp /etc/modules-load.d/kubernetes.conf
 echo "Rocky $1 with Kubernetes $2: OK ($(containerd --version | cut -d' ' -f3))"
 INNER

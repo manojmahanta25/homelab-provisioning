@@ -29,7 +29,7 @@ Option 1 was proposed as part of the recommended design; the user went ahead wit
 
 ## Behaviour
 - **Menu:** two profiles, plus a preselected "Boot from local disk" line that runs after 60 seconds. iPXE picks the highlighted line on timeout, so without the third line it would choose a profile and wipe the disk.
-- **Versions:** the Rocky Linux and Kubernetes versions are settings. (User's decision.) Defaults are Rocky 9 and Kubernetes 1.37.4; Rocky 9 and 10 are supported. A change applies to machines installed afterwards and never upgrades existing nodes.
+- **Versions:** the Rocky Linux and Kubernetes versions are settings. (User's decision.) Defaults are Rocky 10 and Kubernetes 1.36.8, matching the existing cluster; Rocky 9 and 10 are supported. A change applies to machines installed afterwards and never upgrades existing nodes.
 - **Install:** Rocky Linux Minimal (user's decision), unattended. Uses the only disk; stops with a clear message if there are several. SSH key installed, password login off.
 - **Both roles:** containerd; pinned kubeadm, kubelet, kubectl; swap, kernel modules and sysctls prepared; firewalld off because it conflicts with Calico.
 - **Pod networking:** `POD_CIDR` (default `10.90.0.0/16`) and `SERVICE_CIDR` (default `10.250.0.0/16`) are settings. (User's decision.) Neither can change on a live cluster.

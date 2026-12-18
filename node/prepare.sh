@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install containerd and Kubernetes. Safe to run again after a failure.
+# Install containerd, Kubernetes and what Longhorn storage needs. Safe to run again after a failure.
 set -euo pipefail
 # shellcheck source=/dev/null
 . /opt/provision/node.env
@@ -11,10 +11,11 @@ fi
 cat > /etc/modules-load.d/kubernetes.conf <<'CONF'
 overlay
 br_netfilter
+iscsi_tcp
 CONF
-modprobe -a overlay br_netfilter || {
+modprobe -a overlay br_netfilter iscsi_tcp || {
   dnf install -y "kernel-modules-extra-$(uname -r)"
-  modprobe -a overlay br_netfilter
+  modprobe -a overlay br_netfilter iscsi_tcp
 }
 cat > /etc/sysctl.d/90-kubernetes.conf <<'CONF'
 net.ipv4.ip_forward = 1
@@ -47,9 +48,11 @@ gpgkey=https://pkgs.k8s.io/core:/stable:/v$K8S_MINOR/rpm/repodata/repomd.xml.key
 exclude=kubelet kubeadm kubectl
 CONF
 dnf install -y --setopt=disable_excludes=kubernetes containerd.io \
-  "kubelet-$K8S_VERSION" "kubeadm-$K8S_VERSION" "kubectl-$K8S_VERSION"
+  "kubelet-$K8S_VERSION" "kubeadm-$K8S_VERSION" "kubectl-$K8S_VERSION" \
+  iscsi-initiator-utils nfs-utils
 
 containerd config default | sed 's/SystemdCgroup = false/SystemdCgroup = true/' > /etc/containerd/config.toml
 grep -q 'SystemdCgroup = true' /etc/containerd/config.toml
 systemctl enable containerd kubelet
+systemctl enable --now iscsid
 systemctl restart containerd

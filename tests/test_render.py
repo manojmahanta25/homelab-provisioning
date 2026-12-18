@@ -32,7 +32,7 @@ def test_bad_setting_is_named(settings, key, value):
 
 def test_defaults(settings):
     s = load_settings(settings)
-    assert (s["ROCKY_VERSION"], s["K8S_VERSION"]) == ("9", "1.37.4")
+    assert (s["ROCKY_VERSION"], s["K8S_VERSION"]) == ("10", "1.36.8")
     assert (s["POD_CIDR"], s["SERVICE_CIDR"]) == ("10.90.0.0/16", "10.250.0.0/16")
 
 
@@ -90,7 +90,7 @@ def test_render_all_writes_every_file(settings, tmp_path):
     assert (out / "ks/worker.cfg").read_text() == "role worker\npick\n"
     assert (out / "ks/control-plane.cfg").read_text() == "role control-plane\npick\n"
     assert (out / "node/join.sh").read_bytes() == b"join\n"
-    assert (out / "node/node.env").read_text() == "V=1.37.4"
+    assert (out / "node/node.env").read_text() == "V=1.36.8"
     assert (out / "node/calico.yaml").read_text() == "cidr: 10.90.0.0/16"
     assert (out / "node/operator-crds.yaml").read_text() == "operator-crds.yaml"
     assert (out / "node/tigera-operator.yaml").read_text() == "tigera-operator.yaml"

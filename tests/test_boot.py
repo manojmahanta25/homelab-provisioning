@@ -26,8 +26,8 @@ def test_menu(menu):
 
 def test_install_boots_the_chosen_profile(menu):
     install = section(menu, "install")
-    assert "http://192.168.1.10/rocky/9/images/pxeboot/vmlinuz" in install
-    assert "inst.stage2=http://192.168.1.10/rocky/9" in install
+    assert "http://192.168.1.10/rocky/10/images/pxeboot/vmlinuz" in install
+    assert "inst.stage2=http://192.168.1.10/rocky/10" in install
     assert "inst.ks=http://192.168.1.10/ks/${role}.cfg" in install
     assert "BOOTIF=01-${netX/mac:hexhyp}" in install
     assert "initrd=initrd.img" in install          # UEFI needs it

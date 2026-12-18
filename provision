@@ -76,13 +76,17 @@ main() {
     up) up ;;
     status) docker compose ps && state status ;;
     logs) docker compose logs --follow --tail 100 ;;
+    use-cluster)
+      [[ ! -t 0 ]] || die "Usage: ./provision use-cluster < admin.conf"
+      state use
+      ;;
     reset-cluster)
       echo "The next control plane will create a NEW cluster. Existing machines are not touched."
       read -rp "Forget the current cluster? Type yes: " answer
       [[ $answer == yes ]] || die "Nothing was changed."
       state reset
       ;;
-    *) die "Usage: ./provision up | status | logs | reset-cluster" ;;
+    *) die "Usage: ./provision up | status | logs | use-cluster | reset-cluster" ;;
   esac
 }
 

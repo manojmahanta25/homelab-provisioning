@@ -11,8 +11,8 @@ DEFAULTS = {
     "SERVICE_CIDR": "10.250.0.0/16",
     "MENU_TIMEOUT": "60",
     "MIN_DISK_GB": "20",
-    "ROCKY_VERSION": "9",
-    "K8S_VERSION": "1.37.4",
+    "ROCKY_VERSION": "10",
+    "K8S_VERSION": "1.36.8",
     "KUBE_VIP_VERSION": "v1.3.2",
     "CALICO_VERSION": "v3.33.1",
 }

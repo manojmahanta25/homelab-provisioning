@@ -48,10 +48,15 @@ def server_args(pve, vmid="9000", address="192.168.1.10/24"):
 def test_server(pve):
     r = pve(*server_args(pve))
     assert r.returncode == 0, r.stderr
-    for text in ("qm create 9000 ", "--cores 2", "--memory 4096", "--net0 virtio,bridge=vmbr0 ",
+    for text in ("qm create 9000 ", "--cores 1", "--memory 1024", "--net0 virtio,bridge=vmbr0 ",
                  "ip=192.168.1.10/24,gw=192.168.1.1", "local-lvm:cloudinit", "import-from=",
-                 "qm disk resize 9000 scsi0 60G", "qm start 9000"):
+                 "qm disk resize 9000 scsi0 20G", "qm start 9000"):
         assert text in r.calls, text
+
+
+def test_server_size_can_be_changed(pve):
+    calls = pve(*server_args(pve), CORES="2", MEMORY="2048", DISK_GB="40").calls
+    assert "--cores 2 --memory 2048" in calls and "scsi0 40G" in calls
 
 
 def test_server_on_a_vlan(pve):
