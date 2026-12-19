@@ -1,6 +1,21 @@
 #!ipxe
 
+# The server sets a role if this address is in WORKER_IPS or CONTROL_PLANE_IPS
+# and the machine was never installed. Without an answer, the menu decides.
+clear role ||
+chain --autofree http://@@SERVER_IP@@/api/boot/${netX/mac}/${netX/ip} ||
+isset ${role} && goto auto || goto menu
+
+:auto
+echo
+echo The address ${netX/ip} is set to become a Kubernetes ${role}.
+echo This ERASES the disk of this machine.
+prompt --timeout 10000 Press any key within 10 seconds for the menu instead. && goto menu ||
+set auto provision.auto
+goto install
+
 :menu
+clear auto ||
 menu Set up this machine (a profile ERASES its disk)
 item worker Kubernetes Worker
 item control-plane Kubernetes Control Plane
@@ -11,7 +26,7 @@ choose --timeout @@MENU_TIMEOUT@@000 --default local role || goto local
 iseq ${role} local && goto local ||
 
 :install
-kernel http://@@SERVER_IP@@/rocky/@@ROCKY_VERSION@@/images/pxeboot/vmlinuz initrd=initrd.img inst.stage2=http://@@SERVER_IP@@/rocky/@@ROCKY_VERSION@@ inst.ks=http://@@SERVER_IP@@/ks/${role}.cfg ip=dhcp BOOTIF=01-${netX/mac:hexhyp} || goto failed
+kernel http://@@SERVER_IP@@/rocky/@@ROCKY_VERSION@@/images/pxeboot/vmlinuz initrd=initrd.img inst.stage2=http://@@SERVER_IP@@/rocky/@@ROCKY_VERSION@@ inst.ks=http://@@SERVER_IP@@/ks/${role}.cfg ip=dhcp BOOTIF=01-${netX/mac:hexhyp} ${auto} || goto failed
 initrd http://@@SERVER_IP@@/rocky/@@ROCKY_VERSION@@/images/pxeboot/initrd.img || goto failed
 boot || goto failed
 

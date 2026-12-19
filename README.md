@@ -9,7 +9,8 @@ menu, the Rocky files and the setup scripts. Why it is built this way:
 [plan](docs/superpowers/plans/2026-12-19-pxe-k8s-provisioning.md).
 
 > **Choosing a profile erases that machine's disk.** Without a choice, the machine
-> starts its own disk after 60 seconds.
+> starts its own disk after 60 seconds. [Address ranges](#installing-by-address) can make
+> that choice for you.
 
 ## 1. Create the server on Proxmox
 
@@ -61,9 +62,32 @@ bash create-node.sh 9002 worker1 local-lvm vmbr0 uefi
 Open the VM's console, start it, and choose a profile. Begin with one control plane. Then:
 
 ```
-ssh provision@<control plane address>
+ssh kube@<control plane address>
 kubectl get nodes
 ```
+
+`NODE_USER` in `.env` changes the name `kube` for machines installed afterwards.
+
+## Installing by address
+
+To skip the menu, reserve an address for the machine's MAC in pfSense and put that address
+in a range in `.env`, then run `./provision up`:
+
+```
+WORKER_IPS=192.168.1.30-192.168.1.39
+CONTROL_PLANE_IPS=192.168.1.40-192.168.1.42
+```
+
+The first time such a machine network-boots, it counts down 10 seconds and then **erases its
+disk and installs that role**. Press a key during the countdown for the menu. Any other
+address gets the menu as usual.
+
+This happens once per machine. The server remembers its MAC, even after `reset-cluster`, and
+from then on it gets the menu, which starts its own disk. An automatic install also never
+erases a disk that was set up from here before. To install a machine again, choose a profile
+in the menu.
+
+For a cluster you already had, `CONTROL_PLANE_IPS` does nothing: only workers can join it.
 
 ## Joining a cluster you already have
 

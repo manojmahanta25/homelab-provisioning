@@ -6,8 +6,8 @@ keyboard us
 timezone @@TIMEZONE@@ --utc
 network --bootproto=dhcp --device=bootif --onboot=on --activate
 rootpw --lock
-user --name=provision --groups=wheel --lock
-sshkey --username=provision "@@SSH_PUBLIC_KEY@@"
+user --name=@@NODE_USER@@ --groups=wheel --lock
+sshkey --username=@@NODE_USER@@ "@@SSH_PUBLIC_KEY@@"
 selinux --permissive
 # Calico manages the node's packet rules and conflicts with firewalld.
 firewall --disabled
@@ -29,22 +29,53 @@ tar
 cat > /tmp/pick-disk.sh <<'PICK_DISK'
 @@PICK_DISK@@
 PICK_DISK
-if disk=$(lsblk -dnbP -o NAME,SIZE,TYPE,RM,TRAN,RO | bash /tmp/pick-disk.sh @@MIN_DISK_GB@@ 2> /tmp/disk-error); then
-  cat > /tmp/disk.ks <<DISK
+
+# Waiting here keeps the installer from touching any disk.
+stop() {
+  while true; do
+    printf '\n\nINSTALL STOPPED, nothing was erased.\n%s\nThen restart this machine.\n' "$1" > /dev/tty1
+    sleep 15
+  done
+}
+
+# Was the disk set up from here before? A partition that cannot be read counts.
+set_up_before() {
+  local part
+  mkdir -p /tmp/old
+  while read -r part; do
+    mount -t xfs -o ro,norecovery "$part" /tmp/old || return 0
+    if [[ -e /tmp/old/etc/provision-role ]]; then
+      umount /tmp/old
+      return 0
+    fi
+    umount /tmp/old
+  done < <(lsblk -lnpo NAME,FSTYPE "/dev/$1" | awk '$2 == "xfs" {print $1}')
+  return 1
+}
+
+disk=$(lsblk -dnbP -o NAME,SIZE,TYPE,RM,TRAN,RO | bash /tmp/pick-disk.sh @@MIN_DISK_GB@@ 2> /tmp/disk-error) \
+  || stop "$(cat /tmp/disk-error)"
+
+# From here on this machine gets the menu, so a restart never erases it again.
+mac=$(grep -o 'BOOTIF=01-[0-9A-Fa-f-]*' /proc/cmdline | cut -d- -f2- | tr 'A-F-' 'a-f:')
+curl -fsS --retry 5 -H 'Content-Type: application/json' -d "{\"id\": \"$mac\"}" \
+  http://@@SERVER_IP@@/api/installing || stop "The provisioning server did not answer. Check it."
+
+# Nobody chose this, so leave a machine alone that already is a node.
+if grep -qw provision.auto /proc/cmdline && set_up_before "$disk"; then
+  printf '\n\nThis machine was set up before. Nothing was erased.\nIt now restarts; the menu starts its own disk.\n' > /dev/tty1
+  sleep 10
+  reboot -f
+  stop "To install it again, choose a profile in the menu."
+fi
+
+cat > /tmp/disk.ks <<DISK
 ignoredisk --only-use=$disk
 zerombr
 clearpart --all --initlabel --drives=$disk
 reqpart --add-boot
 part / --fstype=xfs --size=8192 --grow --ondisk=$disk
 DISK
-else
-  # Waiting here keeps the installer from touching any disk.
-  while true; do
-    printf '\n\nINSTALL STOPPED, nothing was erased.\n%s\nThen restart this machine.\n' \
-      "$(cat /tmp/disk-error)" > /dev/tty1
-    sleep 15
-  done
-fi
 %end
 
 %post --erroronfail --interpreter=/bin/bash --log=/root/provision-post.log
@@ -67,8 +98,8 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
 SSHD
-echo 'provision ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/provision
-chmod 0440 /etc/sudoers.d/provision
+echo '@@NODE_USER@@ ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/@@NODE_USER@@
+chmod 0440 /etc/sudoers.d/@@NODE_USER@@
 
 mkdir -p /opt/provision
 for file in prepare.sh join.sh node.env operator-crds.yaml tigera-operator.yaml calico.yaml; do

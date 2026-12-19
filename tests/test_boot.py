@@ -39,6 +39,20 @@ def test_versions_and_timeout_follow_settings(settings):
     assert "/rocky/10/images/" in menu and "--timeout 5000 " in menu
 
 
+def test_server_is_asked_before_the_menu(menu):
+    start = menu.split("\n:auto\n")[0]
+    assert "chain --autofree http://192.168.1.10/api/boot/${netX/mac}/${netX/ip} ||\n" in start
+    assert "isset ${role} && goto auto || goto menu" in start
+
+
+def test_automatic_install_can_be_stopped_and_is_marked(menu):
+    auto = section(menu, "auto")
+    assert "ERASES" in auto
+    assert auto.index("&& goto menu ||") < auto.index("set auto provision.auto") < auto.index("goto install")
+    assert section(menu, "menu").startswith("clear auto ||\n")     # a person chose: not automatic
+    assert "${auto} || goto failed" in section(menu, "install")
+
+
 def test_local_never_installs(menu):
     local = section(menu, "local")
     assert "sanboot --no-describe --drive 0x80" in local

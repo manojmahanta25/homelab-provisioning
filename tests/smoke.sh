@@ -19,6 +19,7 @@ set_env() {
 SERVER_IP=127.0.0.1
 SUBNET=127.0.0.0/24
 CLUSTER_VIP=127.0.0.2
+WORKER_IPS=127.0.0.50-127.0.0.59
 SSH_PUBLIC_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample admin@example"
 ROCKY_VERSION=$1
 K8S_VERSION=$2
@@ -48,6 +49,10 @@ for path in state/claim .env data/state/claim; do
 done
 
 mac=aa:bb:cc:dd:ee:01
+get "api/boot/$mac/127.0.0.55" | grep -qx 'set role worker' || fail "address did not choose the role"
+get "api/boot/$mac/127.0.0.60" | grep -q role && fail "another address chose a role"
+post installing "{\"id\":\"$mac\"}"
+get "api/boot/$mac/127.0.0.55" | grep -q role && fail "an installed machine would be erased again"
 [[ $(post claim "{\"id\":\"$mac\"}") == '{"action": "init"}' ]] || fail claim
 post cluster "{\"id\":\"$mac\",\"kubeconfig\":\"kc\",\"pki\":\"pki\"}"
 post join '{"role":"worker"}' | grep -q 'reset-cluster' || fail "dead cluster message"

@@ -133,10 +133,10 @@ else
 fi
 
 if [[ $role == control-plane ]]; then
-  mkdir -p "$ROOT/home/provision/.kube"
-  cp "$kube/admin.conf" "$ROOT/home/provision/.kube/config"
-  chmod 600 "$ROOT/home/provision/.kube/config"
-  chown -R provision: "$ROOT/home/provision/.kube"
+  mkdir -p "$ROOT/home/$NODE_USER/.kube"
+  cp "$kube/admin.conf" "$ROOT/home/$NODE_USER/.kube/config"
+  chmod 600 "$ROOT/home/$NODE_USER/.kube/config"
+  chown -R "$NODE_USER:" "$ROOT/home/$NODE_USER/.kube"
 fi
 touch "$state/done"
 echo "This machine is now a Kubernetes $role."

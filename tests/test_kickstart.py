@@ -43,13 +43,30 @@ def test_scripts_are_clean(kind, rendered_ks):
     assert r.returncode == 0, r.stdout
 
 
-def run_pre(ks, tmp_path, lsblk):
-    """Run %pre with a fake lsblk; a stopped install sleeps, so time out."""
+def run_pre(ks, tmp_path, lsblk, auto=False, old=None, server_up=True):
+    """Run %pre with fake commands; a stopped install sleeps, so time out.
+
+    old: what the disk's xfs partition holds: "node", "other" or "unreadable"."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "lsblk").write_text(f"#!/bin/sh\ncat <<'X'\n{lsblk}\nX\n")
-    (bin_dir / "lsblk").chmod(0o755)
-    body = script(ks, "pre").replace("/tmp/", f"{tmp_path}/").replace("/dev/tty1", f"{tmp_path}/tty1")
+    xfs = "/dev/sda3 xfs" if old else ""
+    commands = {
+        "lsblk": f"case $1 in -dnbP) cat <<'X'\n{lsblk}\nX\n;; *) echo '/dev/sda'; echo '{xfs}' ;; esac",
+        "curl": f"echo \"$*\" >> {tmp_path}/curl; exit {0 if server_up else 7}",
+        "mount": {"node": f"mkdir -p {tmp_path}/old/etc; touch {tmp_path}/old/etc/provision-role",
+                  "unreadable": "exit 32"}.get(old, "exit 0"),
+        "umount": "exit 0",
+        "reboot": f"touch {tmp_path}/rebooted",
+        "sleep": "[ $1 = 10 ] || exec /bin/sleep $1",
+    }
+    for name, text in commands.items():
+        (bin_dir / name).write_text(f"#!/bin/sh\n{text}\n")
+        (bin_dir / name).chmod(0o755)
+    (tmp_path / "cmdline").write_text(
+        "ip=dhcp BOOTIF=01-AA-bb-cc-dd-ee-ff" + (" provision.auto" if auto else "") + "\n")
+    body = script(ks, "pre")
+    for real, fake in (("/tmp/", "/"), ("/dev/tty1", "/tty1"), ("/proc/cmdline", "/cmdline")):
+        body = body.replace(real, f"{tmp_path}{fake}")
     try:
         subprocess.run(["bash", "-c", body], timeout=2, capture_output=True,
                        env={"PATH": f"{bin_dir}:/usr/bin:/bin"})
@@ -74,6 +91,32 @@ def test_two_disks_stop_before_anything_is_erased(rendered_ks, tmp_path):
     assert run_pre(rendered_ks("worker"), tmp_path, two) == "stopped"
     assert not (tmp_path / "disk.ks").exists()
     assert "sdb" in (tmp_path / "tty1").read_text()
+
+
+@pytest.mark.parametrize("old", [None, "other"])
+def test_automatic_install_is_recorded_then_goes_ahead(old, rendered_ks, tmp_path):
+    assert run_pre(rendered_ks("worker"), tmp_path, SDA, auto=True, old=old) == "continued"
+    assert (tmp_path / "disk.ks").exists() and not (tmp_path / "rebooted").exists()
+    sent = (tmp_path / "curl").read_text()
+    assert '{"id": "aa:bb:cc:dd:ee:ff"}' in sent and "http://192.168.1.10/api/installing" in sent
+
+
+@pytest.mark.parametrize("old", ["node", "unreadable"])
+def test_automatic_install_never_erases_a_node(old, rendered_ks, tmp_path):
+    assert run_pre(rendered_ks("worker"), tmp_path, SDA, auto=True, old=old) == "stopped"
+    assert (tmp_path / "rebooted").exists() and not (tmp_path / "disk.ks").exists()
+    assert "api/installing" in (tmp_path / "curl").read_text()    # so the next boot shows the menu
+
+
+def test_chosen_install_may_replace_a_node(rendered_ks, tmp_path):
+    assert run_pre(rendered_ks("worker"), tmp_path, SDA, old="node") == "continued"
+    assert (tmp_path / "disk.ks").exists()
+
+
+def test_nothing_is_erased_when_it_cannot_be_recorded(rendered_ks, tmp_path):
+    assert run_pre(rendered_ks("worker"), tmp_path, SDA, auto=True, server_up=False) == "stopped"
+    assert not (tmp_path / "disk.ks").exists()
+    assert "did not answer" in (tmp_path / "tty1").read_text()
 
 
 @pytest.mark.parametrize("role,name", [("worker", "k8s-wk-ddeeff"), ("control-plane", "k8s-cp-ddeeff")])

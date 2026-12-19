@@ -6,6 +6,9 @@ from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 
 DEFAULTS = {
+    "NODE_USER": "kube",
+    "WORKER_IPS": "",
+    "CONTROL_PLANE_IPS": "",
     "TIMEZONE": "UTC",
     "POD_CIDR": "10.90.0.0/16",
     "SERVICE_CIDR": "10.250.0.0/16",
@@ -18,8 +21,14 @@ DEFAULTS = {
 }
 REQUIRED = ("SERVER_IP", "SUBNET", "CLUSTER_VIP", "SSH_PUBLIC_KEY")
 
+# Names Rocky already uses, so the installer could not create them.
+TAKEN_USERS = {"root", "bin", "daemon", "adm", "lp", "sync", "shutdown", "halt", "mail",
+               "operator", "games", "ftp", "nobody", "wheel", "users", "sshd", "chrony",
+               "dbus", "tss", "disk", "kmem", "tty", "sys", "man", "lock", "audio", "video"}
+
 TAG = (r"v\d+\.\d+\.\d+", "a release tag such as v1.2.3")
 PATTERNS = {
+    "NODE_USER": (r"[a-z_][a-z0-9_-]{0,30}", "a Linux user name: lowercase letters, digits, - or _"),
     "TIMEZONE": (r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*", "a name such as Europe/London"),
     "MENU_TIMEOUT": (r"[1-9]\d{0,4}", "a number of seconds, at least 1"),
     "MIN_DISK_GB": (r"[1-9]\d{0,5}", "a whole number of GB"),
@@ -52,6 +61,40 @@ def _address(settings, key, subnet):
     return address
 
 
+def parse_range(text):
+    """Turn FIRST-LAST, or one address, into both ends. None if it is empty."""
+    if not text:
+        return None
+    first, _, last = text.partition("-")
+    first = IPv4Address(first.strip())
+    last = IPv4Address(last.strip()) if "-" in text else first
+    if last < first:
+        raise ValueError(f"{text} ends before it begins")
+    return first, last
+
+
+def _check_ranges(settings, subnet):
+    ranges = {}
+    for key in ("WORKER_IPS", "CONTROL_PLANE_IPS"):
+        try:
+            found = parse_range(settings[key])
+        except ValueError as e:
+            raise ValueError(f"{key}: {e}") from None
+        if not found:
+            continue
+        first, last = found
+        if first not in subnet or last not in subnet:
+            raise ValueError(f"{key}: {settings[key]} is not inside SUBNET {subnet}")
+        for other in ("SERVER_IP", "CLUSTER_VIP"):
+            if first <= IPv4Address(settings[other]) <= last:
+                raise ValueError(f"{key}: {settings[key]} must not contain {other}")
+        ranges[key] = found
+    if len(ranges) == 2:
+        (a, b), (c, d) = ranges.values()
+        if a <= d and c <= b:
+            raise ValueError("CONTROL_PLANE_IPS: must not overlap WORKER_IPS")
+
+
 def load_settings(env):
     """Check the settings and fill in defaults. ValueError names the bad one."""
     settings = {key: (env.get(key) or "").strip() for key in (*REQUIRED, *DEFAULTS)}
@@ -63,6 +106,8 @@ def load_settings(env):
     for key, (pattern, hint) in PATTERNS.items():
         if not re.fullmatch(pattern, settings[key]):
             raise ValueError(f"{key}: {settings[key]!r} must be {hint}")
+    if settings["NODE_USER"] in TAKEN_USERS:
+        raise ValueError(f"NODE_USER: {settings['NODE_USER']} is already used by Rocky")
 
     subnet = _network(settings, "SUBNET")
     pods = _network(settings, "POD_CIDR")
@@ -70,6 +115,7 @@ def load_settings(env):
     server = _address(settings, "SERVER_IP", subnet)
     if _address(settings, "CLUSTER_VIP", subnet) == server:
         raise ValueError("CLUSTER_VIP: must be different from SERVER_IP")
+    _check_ranges(settings, subnet)
     if not pods.is_private or not 8 <= pods.prefixlen <= 22:
         raise ValueError(f"POD_CIDR: {pods} must be a private network from /8 to /22")
     if not services.is_private or not 12 <= services.prefixlen <= 24:

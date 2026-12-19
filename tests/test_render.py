@@ -24,10 +24,32 @@ from render import load_settings, render, render_all
     ("CALICO_VERSION", "3.33.1"), ("KUBE_VIP_VERSION", "latest"),
     ("MENU_TIMEOUT", "0"), ("MIN_DISK_GB", "big"),
     ("TIMEZONE", "UTC; reboot"),
+    ("NODE_USER", "Kube"), ("NODE_USER", "a b"), ("NODE_USER", "root"), ("NODE_USER", "x;reboot"),
+    ("WORKER_IPS", "nope"), ("WORKER_IPS", "192.168.1.39-192.168.1.30"),
+    ("WORKER_IPS", "192.168.1.30-"), ("WORKER_IPS", "192.168.1.30-192.168.2.5"),
+    ("WORKER_IPS", "192.168.1.5-192.168.1.15"),            # holds SERVER_IP
+    ("CONTROL_PLANE_IPS", "192.168.1.20"),                 # is CLUSTER_VIP
 ])
 def test_bad_setting_is_named(settings, key, value):
     with pytest.raises(ValueError, match=key):
         load_settings({**settings, key: value})
+
+
+def test_ranges_must_not_overlap(settings):
+    with pytest.raises(ValueError, match="overlap"):
+        load_settings({**settings, "WORKER_IPS": "192.168.1.30-192.168.1.39",
+                       "CONTROL_PLANE_IPS": "192.168.1.39-192.168.1.45"})
+    load_settings({**settings, "WORKER_IPS": "192.168.1.30 - 192.168.1.39",
+                   "CONTROL_PLANE_IPS": "192.168.1.40"})
+
+
+def test_user_name_is_configurable(settings):
+    assert load_settings(settings)["NODE_USER"] == "kube"
+    s = {**load_settings({**settings, "NODE_USER": "ops"}), "ROLE": "worker", "PICK_DISK": ""}
+    ks = render(Path("templates/node.ks.tmpl").read_text(), s)
+    assert "user --name=ops " in ks and "sshkey --username=ops " in ks
+    assert "echo 'ops ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/ops" in ks and "kube " not in ks
+    assert 'NODE_USER="ops"' in render(Path("templates/node.env.tmpl").read_text(), s)
 
 
 def test_defaults(settings):

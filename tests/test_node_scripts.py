@@ -64,7 +64,7 @@ class Node:
         self.root = tmp_path / "root"
         bin_dir = tmp_path / "bin"
         for d in (bin_dir, self.root / "etc/kubernetes/manifests", self.root / "opt/provision",
-                  self.root / "home/provision"):
+                  self.root / "home/kube"):
             d.mkdir(parents=True)
         for name, body in STUBS.items():
             (bin_dir / name).write_text("#!/bin/bash\n" + body)
@@ -145,7 +145,7 @@ def test_first_cp_inits_then_publishes(node):
     assert positions == sorted(positions)
     assert node.done
     assert node.cluster.claim(OTHER) == "join"
-    assert (node.root / "home/provision/.kube/config").read_text() == "admin\n"
+    assert (node.root / "home/kube/.kube/config").read_text() == "admin\n"
 
 
 def test_second_cp_gets_the_published_keys(node):

@@ -32,6 +32,63 @@ def published(cluster):
     return cluster
 
 
+RANGES = {**SETTINGS, "WORKER_IPS": "10.8.1.30-10.8.1.39", "CONTROL_PLANE_IPS": "10.8.1.40"}
+
+
+@pytest.fixture
+def ranged(tmp_path):
+    return lambda: Cluster(tmp_path / "state", lambda kubeconfig: COMMAND, RANGES)
+
+
+@pytest.mark.parametrize("address,role", [
+    ("10.8.1.29", None), ("10.8.1.30", "worker"), ("10.8.1.39", "worker"),
+    ("10.8.1.40", "control-plane"), ("10.8.1.41", None), ("10.8.1.4", None),
+])
+def test_address_decides_the_role(ranged, address, role):
+    assert ranged().automatic_role(MAC_A, address) == role
+
+
+def test_no_ranges_means_the_menu(cluster):
+    assert cluster.automatic_role(MAC_A, "10.8.1.30") is None
+
+
+def test_a_machine_is_installed_automatically_only_once(ranged, tmp_path):
+    c = ranged()
+    assert c.automatic_role(MAC_A, "10.8.1.30") == c.automatic_role(MAC_A, "10.8.1.30") == "worker"
+    c.installing(MAC_A)
+    c.installing(MAC_A)
+    assert c.automatic_role(MAC_A, "10.8.1.30") is None
+    assert ranged().automatic_role(MAC_A, "10.8.1.40") is None       # after a restart, at any address
+    assert c.automatic_role(MAC_B, "10.8.1.30") == "worker"
+    reset(tmp_path / "state")
+    assert ranged().automatic_role(MAC_A, "10.8.1.30") is None       # and after a reset
+
+
+def test_no_automatic_control_plane_for_a_cluster_made_elsewhere(ranged):
+    c = ranged()
+    c.use(KUBECONFIG, VIP)
+    assert c.automatic_role(MAC_A, "10.8.1.40") is None
+    assert c.automatic_role(MAC_A, "10.8.1.30") == "worker"
+
+
+def test_boot_answers_are_ipxe_scripts(serve, ranged):
+    post = serve(ranged())
+
+    def boot(path):
+        try:
+            with urllib.request.urlopen(post.url + path) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, None
+    assert boot(f"/api/boot/{MAC_A}/10.8.1.30") == (200, "#!ipxe\nset role worker\n")
+    assert boot(f"/api/boot/{MAC_A}/10.8.1.99") == (200, "#!ipxe\n")
+    assert post("/api/installing", {"id": MAC_A}) == (204, None)
+    assert boot(f"/api/boot/{MAC_A}/10.8.1.30") == (200, "#!ipxe\n")
+    assert boot(f"/api/boot/{MAC_A}/999.1.1.1")[0] == 400
+    assert boot("/api/boot/x/10.8.1.30")[0] == boot("/api/state")[0] == 404
+    assert post("/api/installing", {"id": "nope"})[0] == 400
+
+
 def test_one_initialiser_under_race(cluster):
     with ThreadPoolExecutor(8) as ex:
         got = list(ex.map(cluster.claim, [f"mac{i}" for i in range(8)]))
@@ -115,6 +172,7 @@ def serve():
                     return r.status, json.loads(text) if text else None
             except urllib.error.HTTPError as e:
                 return e.code, json.loads(e.read())
+        post.url = f"http://127.0.0.1:{server.server_port}"
         return post
     yield start
     for server in servers:

@@ -4,6 +4,7 @@
 
 ## Goals
 - Two menu choices: Kubernetes Worker, Kubernetes Control Plane.
+- An address in `WORKER_IPS` or `CONTROL_PLANE_IPS` makes the choice without the menu, once per machine. (User's decision.) The server records the MAC just before the disk is erased, and the installer leaves disks alone that already hold a node.
 - One settings file and one start command on the server; reusable for any number of nodes.
 - Testable end to end on VMs in the user's Proxmox VE (PVE) cluster, then usable for real hardware.
 
