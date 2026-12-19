@@ -11,11 +11,12 @@ fi
 cat > /etc/modules-load.d/kubernetes.conf <<'CONF'
 overlay
 br_netfilter
+nf_conntrack
 iscsi_tcp
 CONF
-modprobe -a overlay br_netfilter iscsi_tcp || {
+modprobe -a overlay br_netfilter nf_conntrack iscsi_tcp || {
   dnf install -y "kernel-modules-extra-$(uname -r)"
-  modprobe -a overlay br_netfilter iscsi_tcp
+  modprobe -a overlay br_netfilter nf_conntrack iscsi_tcp
 }
 cat > /etc/sysctl.d/90-kubernetes.conf <<'CONF'
 net.ipv4.ip_forward = 1

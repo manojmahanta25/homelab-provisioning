@@ -19,6 +19,8 @@ bash /src/prepare.sh > /tmp/log 2>&1 && bash /src/prepare.sh >> /tmp/log 2>&1 ||
 [[ $(kubelet --version) == "Kubernetes v$2" ]]
 containerd config dump | grep 'SystemdCgroup = true'
 rpm -q iscsi-initiator-utils nfs-utils
-grep -qx iscsi_tcp /etc/modules-load.d/kubernetes.conf
+for m in overlay br_netfilter nf_conntrack iscsi_tcp; do
+  grep -qx "$m" /etc/modules-load.d/kubernetes.conf || { echo "$m is not loaded at boot"; exit 1; }
+done
 echo "Rocky $1 with Kubernetes $2: OK ($(containerd --version | cut -d' ' -f3))"
 INNER
